@@ -4313,13 +4313,21 @@
         'unknown_place': { color: '#C3C3C3', icon: '❓', label: 'Unknown (Not Fetched)' }
     };
 
+    // Classifies a semanticType as 'home' or 'work' for icon and chart purposes. Accepts Google's enum
+    // values and user-supplied names tagged with a trailing "(Home ...)" or "(Work ...)", e.g. "Gokul Plaza (Home)".
+    function homeWorkKind(semanticType) {
+        if (typeof semanticType !== 'string') return null;
+        const upper = semanticType.trim().toUpperCase();
+        if (upper === 'TYPE_HOME' || upper === 'HOME') return 'home';
+        if (upper === 'TYPE_WORK' || upper === 'WORK') return 'work';
+        const tag = upper.match(/\((HOME|WORK)\b[^)]*\)\s*$/);
+        return tag ? tag[1].toLowerCase() : null;
+    }
+
     function getPlaceStyle(placeTypes, isFetched = false, semanticType = null) {
         // First check semantic type for Home/Work overrides to ensure the correct icon
-        if (semanticType) {
-            const upperSemantic = semanticType.toUpperCase();
-            if (upperSemantic === 'TYPE_HOME' || upperSemantic === 'HOME') return placeTypeStyles['home'];
-            if (upperSemantic === 'TYPE_WORK' || upperSemantic === 'WORK') return placeTypeStyles['work'];
-        }
+        const kind = homeWorkKind(semanticType);
+        if (kind) return placeTypeStyles[kind];
 
         if (placeTypes && placeTypes.length > 0) {
             for (const type of placeTypes) {
@@ -4348,7 +4356,7 @@
         semantic = getCustomSemanticType(placeId, semantic);
 
         // Catch explicitly marked homes and workplaces
-        if (semantic === 'TYPE_HOME' || semantic?.toUpperCase() === 'HOME') return 'home';
+        if (homeWorkKind(semantic)) return homeWorkKind(semantic);
         if (semantic === 'TYPE_WORK' || semantic?.toUpperCase() === 'WORK') return 'work';
 
         if (types && types.length > 0) {
