@@ -137,6 +137,7 @@ Replace `YOUR_API_KEY` with the key you obtained from the Google Cloud Console, 
 - **Place names** come from the `name` field in your data. Visits with no name show as Home, Work, or "Visit".
 - **Not included:** Place Details lookups, Google Places search suggestions, place photos, the place cache, and the countries and cities lists in World View. The World View heat map and every other feature remain.
 - **Search** in the sidebar matches names already in your loaded data.
+- **Timeline photos** appear under their date in the left panel. Put images named `DD-MM-YYYY-image-name.jpg` (for example, `19-03-2021-IMG_20210319.jpg`) in the selected data folder or its subfolders. Scroll the photo strip for more images and click a thumbnail to open the full photo. Photos are read locally in your browser.
 - `tools/check-woosmap.sh` is a static check that the file parses and contains no Google API usage.
 
 ## Note on API Usage & Billing

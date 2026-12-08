@@ -781,6 +781,25 @@
         body.debug-mode-active #timeline .date-header:hover {
             background-color: #bbbbbb;
         }
+        .timeline-photos {
+            display: flex;
+            gap: 6px;
+            overflow-x: auto;
+            padding: 4px 4px 8px;
+            margin-bottom: 8px;
+        }
+        .timeline-photos a {
+            flex: 0 0 96px;
+            height: 72px;
+        }
+        .timeline-photos img {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            border-radius: 8px;
+            background-color: #e2e5e9;
+        }
         .timeline-item {
             display: flex;
             align-items: flex-start;
@@ -4154,6 +4173,8 @@
     let arrowMarkers = []; // Direction arrows drawn along the selected polyline
     let arrowZoomListener = null;
     let timelineData = {}; // Stores parsed timeline data, keyed by YYYY_MONTH
+    const timelinePhotosByDate = new Map();
+    const timelinePhotoUrls = new Set();
     let activityTypes = new Set(); // Keep track of unique raw activity types found
     // Always empty in the Woosmap variant: no place details are fetched. Readers fall back to timeline data.
     const placeDetailsCache = Object.freeze({});
@@ -5123,6 +5144,77 @@
 
     // --- Timeline Rendering ---
 
+    function appendTimelineDateHeader(currentDate) {
+        const dateHeader = document.createElement('div');
+        dateHeader.className = 'date-header';
+        dateHeader.dataset.date = currentDate;
+        if (isDebugMode) {
+            dateHeader.title = 'Click to view day JSON (Debug Mode)';
+        }
+        dateHeader.innerHTML = `<span>${formatTimestamp(currentDate, 'dddd, MMMM DD, YYYY')}</span> <button class="add-entry-btn" style="margin-left:auto; background:none; border:none; cursor:pointer;" title="Add Entry">➕</button>`;
+        document.getElementById('timeline').appendChild(dateHeader);
+
+        dateHeader.querySelector('.add-entry-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            openEditModal(null, currentDate);
+        });
+
+        dateHeader.addEventListener('click', (e) => {
+            if (e.target.closest('.add-entry-btn') || !isDebugMode) return;
+            viewDayDebugJson(currentDate, dateHeader);
+        });
+    }
+
+    const timelinePhotoHandles = new WeakMap();
+    const timelinePhotoObserver = new IntersectionObserver((entries, observer) => {
+        for (const { target, isIntersecting } of entries) {
+            if (!isIntersecting || !target.isConnected) continue;
+            observer.unobserve(target);
+            const handle = timelinePhotoHandles.get(target);
+            const link = target.parentElement;
+            const strip = link.parentElement;
+            const removePhoto = () => {
+                link.remove();
+                if (!strip.childElementCount) strip.remove();
+            };
+
+            handle.getFile().then(file => {
+                if (!target.isConnected) return;
+                const url = URL.createObjectURL(file);
+                timelinePhotoUrls.add(url);
+                target.addEventListener('error', () => {
+                    URL.revokeObjectURL(url);
+                    timelinePhotoUrls.delete(url);
+                    removePhoto();
+                }, { once: true });
+                target.src = url;
+                link.href = url;
+            }).catch(removePhoto);
+        }
+    });
+
+    function appendTimelinePhotos(photos) {
+        const strip = document.createElement('div');
+        strip.className = 'timeline-photos';
+        strip.tabIndex = 0;
+        strip.setAttribute('role', 'region');
+        strip.setAttribute('aria-label', 'Photos for this day');
+
+        for (const handle of photos) {
+            const link = document.createElement('a');
+            link.target = '_blank';
+            link.rel = 'noopener';
+            const thumbnail = document.createElement('img');
+            thumbnail.alt = handle.name;
+            thumbnail.decoding = 'async';
+            link.appendChild(thumbnail);
+            strip.appendChild(link);
+            timelinePhotoHandles.set(thumbnail, handle);
+            timelinePhotoObserver.observe(thumbnail);
+        }
+        document.getElementById('timeline').appendChild(strip);
+    }
+
     // Creates a single timeline item element for the sidebar
     function createTimelineItem(item, index, currentDate) {
         const timelineItem = document.createElement('div');
@@ -5134,34 +5226,6 @@
         } catch (e) {
             console.error("Error stringifying raw data for item:", item, e);
             timelineItem.dataset.rawJson = '{"error": "Could not serialize data"}';
-        }
-
-        // Check if a date header needs to be added for this date
-        const existingHeader = document.querySelector(`.date-header[data-date="${currentDate}"]`);
-        if (!existingHeader) {
-            const dateHeader = document.createElement('div');
-            dateHeader.className = 'date-header';
-            dateHeader.dataset.date = currentDate;
-            if (isDebugMode) {
-                dateHeader.title = 'Click to view day JSON (Debug Mode)';
-            }
-            // UPDATE THIS LINE to include the Add button (+):
-            dateHeader.innerHTML = `<span>${formatTimestamp(currentDate, 'dddd, MMMM DD, YYYY')}</span> <button class="add-entry-btn" style="margin-left:auto; background:none; border:none; cursor:pointer;" title="Add Entry">➕</button>`;
-
-            const timelineContainer = document.getElementById('timeline');
-            timelineContainer.appendChild(dateHeader);
-
-            // Add Listener
-            dateHeader.querySelector('.add-entry-btn').addEventListener('click', (e) => {
-                e.stopPropagation();
-                openEditModal(null, currentDate); // null item = Add New
-            });
-
-            dateHeader.addEventListener('click', (e) => {
-                if (e.target.closest('.add-entry-btn')) return;
-                if (!isDebugMode) return;
-                viewDayDebugJson(currentDate, dateHeader);
-            });
         }
 
         let startTimestamp, endTimestamp;
@@ -5313,6 +5377,9 @@
     // Clears the timeline sidebar
     function clearTimeline() {
         document.getElementById('timeline').innerHTML = '';
+        timelinePhotoObserver.disconnect();
+        for (const url of timelinePhotoUrls) URL.revokeObjectURL(url);
+        timelinePhotoUrls.clear();
         hideTimezoneMismatchBanner();
     }
 
@@ -6428,6 +6495,10 @@
             return timeA - timeB;
         });
 
+        const photos = timelinePhotosByDate.get(selectedDateStr);
+        if (allRelevantData.length || photos?.length) appendTimelineDateHeader(selectedDateStr);
+        if (photos?.length) appendTimelinePhotos(photos);
+
         // Process and render the relevant data
         let firstLocationSet = false;
         allRelevantData.forEach((item, localIndex) => {
@@ -6473,7 +6544,6 @@
             }
             globalIndex++; // Increment global index for unique identification
         });
-        // No else needed, if data for the month isn't loaded, nothing happens for this date.
     }
 
 
@@ -7936,6 +8006,27 @@
     }
 
     // Reads files from the selected directory (handles Takeout structure and single Timeline.json)
+    async function indexTimelinePhotos(dirHandle) {
+        try {
+            for await (const entry of dirHandle.values()) {
+                if (entry.kind === 'directory') {
+                    if (entry.name !== '__MACOSX') await indexTimelinePhotos(entry);
+                    continue;
+                }
+
+                const match = /^(\d{2}-\d{2}-\d{4})[-_ `].+\.(?:jpe?g|png|gif|webp|avif|bmp)$/i.exec(entry.name);
+                if (!match) continue;
+                const date = moment.utc(match[1], 'DD-MM-YYYY', true);
+                if (!date.isValid()) continue;
+                const key = date.format('YYYY-MM-DD');
+                if (!timelinePhotosByDate.has(key)) timelinePhotosByDate.set(key, []);
+                timelinePhotosByDate.get(key).push(entry);
+            }
+        } catch (error) {
+            console.warn('Could not scan folder for timeline photos:', dirHandle.name, error);
+        }
+    }
+
     async function readFilesFromDirectory(dirHandle, isRecursive=false) {
         let timelineJsonFile = null;
         let dataSourceText = 'Unknown';
@@ -7946,6 +8037,7 @@
             console.log("Initial call to readFilesFromDirectory, resetting globals...");
             globalIndex = 0;
             timelineData = {};
+            timelinePhotosByDate.clear();
             cachedTrips = null;
             cachedPlacesLived = null;
             activityTypes = new Set();
@@ -8471,6 +8563,11 @@
 
             // --- Step 4: Post Loading (only on initial call) ---
             if (!isRecursive) {
+                await setLoadingStatus("Finding timeline photos...");
+                await indexTimelinePhotos(dirHandle);
+                for (const photos of timelinePhotosByDate.values()) {
+                    photos.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+                }
                 await setLoadingStatus("Applying timeline edits...");
                 applyTimelineEdits();
                 if (Object.keys(timelineData).length > 0) {
